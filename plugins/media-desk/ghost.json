@@ -1,0 +1,512 @@
+{
+  "schemaVersion": 3,
+  "minCindyVersion": "0.1.174",
+  "id": "media-desk",
+  "name": "自媒体工作台",
+  "description": "按需同步抖音数据，搜索素材，筛选 AI 选题，管理对标账号和本地发布草稿。",
+  "whenToUse": "管理个人社媒账号、作品、历史数据、草稿、发布预览及对标账号。素材聚合用 scout，AI 选题用 topic_select。同步 YouTube、Bluesky，查询抖音时按需从内置浏览器读取后用 douyin_update 更新已绑定账号。查开放接口、申请条件用 platform_catalog，配置后按需只读查询用 platform_preview，可能计费需逐次确认。TikHub 抖音和小红书搜索用 tikhub_search，对标作品快照用 tikhub_benchmark。仅准备草稿，不发布。",
+  "version": "3.3.0",
+  "kind": "chip",
+  "entry": "main.js",
+  "tools": [
+    {
+      "name": "overview",
+      "description": "统计本地作品及账号表现，按发布日期筛选，播放和互动为录入的累计值。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "records",
+      "description": "按类型、关键词查询本地记录，每页最多50条。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "account",
+              "clip",
+              "post",
+              "peer",
+              "idea"
+            ],
+            "type": "string"
+          },
+          "q": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "save_record",
+      "description": "新建记录。修改时先查询并带上 id 和 rev。account 需 platform，clip 可填来源 url、tags、note，post 需 account 为账号ID，status 为 draft/planned/published，排期与已发需 date YYYY-MM-DD，time 为 HH:mm。仅记录，不代发。 peer 需 platform 和 HTTPS url，idea 的 title 为选题、note 为脚本、url 为参考来源。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "account",
+              "clip",
+              "post",
+              "peer",
+              "idea"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "rev": {
+            "type": "integer"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "account": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "time": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "planned",
+              "published"
+            ]
+          },
+          "followers": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "views": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "likes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "comments": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "shares": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "saves": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "kind",
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "discover",
+      "description": "获取B站热门或 Hacker News 首页，q 在本机筛选标题。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "bili",
+              "hn"
+            ]
+          },
+          "q": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ]
+      }
+    },
+    {
+      "name": "public_profile",
+      "description": "只读查询 Bluesky 公开个人资料，不保存。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ]
+      }
+    },
+    {
+      "name": "sync_account",
+      "description": "同步已绑定的本地账号，更新最近作品与粉丝数。传本地账号 id。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "desk_health",
+      "description": "检查本地 SQL 存储和数据状态，不返回业务内容。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "preview_feed",
+      "description": "只读预览 Bluesky 公开账号作品数量，不添加账号。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "handle"
+        ]
+      }
+    },
+    {
+      "name": "history",
+      "description": "按本地账号或作品 id 返回最近 90 次数据快照。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "sync_log",
+      "description": "查看最近40次同步与导入结果。",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "douyin_update",
+      "description": "内置浏览器按需刷新抖音。用 browser read 依次读取 https://creator.douyin.com/creator-micro/ 下的 home、data-center/operation、content/manage、home。home 传昵称与抖音号两行、获赞与数值、统计周期及主页访问量两行，stats 传数据总览和作品数据、总粉丝量及净增（去掉画像和排行），content 传首条公开作品从标题到收藏数字的原文，check 传最后一次首页昵称与抖音号两行。保留换行，禁止传简介、私信或私密作品。首次绑定需确认昵称、末四位、rev。已绑定传 preview=false 和 id 即可。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "boolean"
+          },
+          "confirmTitle": {
+            "type": "string"
+          },
+          "suffix": {
+            "type": "string"
+          },
+          "rev": {
+            "type": "integer"
+          },
+          "home": {
+            "type": "string"
+          },
+          "stats": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "check": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "preview",
+          "home",
+          "stats",
+          "content",
+          "check"
+        ]
+      }
+    },
+    {
+      "name": "scout",
+      "description": "只读搜索少数派、Hacker News 与 B 站热榜并去重，前 3 个词发送至 HN 搜索。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string",
+            "maxLength": 80
+          }
+        }
+      }
+    },
+    {
+      "name": "topic_models",
+      "description": "查询选题决策模型可用性，不调用推理。",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "topic_select",
+      "description": "按用户选定的决策模型从 1–8 条标题中选择题材和拍摄角度。消耗所选模型额度，不写入。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "selection": {
+            "type": "object",
+            "properties": {
+              "providerId": {
+                "type": "string"
+              },
+              "model": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "model"
+            ]
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 8
+          },
+          "focus": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "selection",
+          "titles",
+          "focus"
+        ]
+      }
+    },
+    {
+      "name": "platform_catalog",
+      "description": "查看平台开放接口、权限与申请入口。reference 仅说明，token 需另配，非连接状态。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "platform_preview",
+      "description": "按需只读查询已配置的平台，不落库。input 为抖音号、TikHub 的 sec_user_id、知乎关键词或 Bluesky handle。不得传令牌。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string"
+          },
+          "input": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "platform"
+        ]
+      }
+    },
+    {
+      "name": "tikhub_search",
+      "description": "按需调用 TikHub 搜索抖音视频或小红书笔记。每次请求前确认，可能按次计费，不写入账号历史。source 为 douyin 或 xiaohongshu。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "enum": [
+              "douyin",
+              "xiaohongshu"
+            ],
+            "type": "string"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 180
+          }
+        },
+        "required": [
+          "source",
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "tikhub_benchmark",
+      "description": "按需读取 TikHub 抖音对标账号作品快照。需要 sec_user_id。save=true 才写入一个本地对标账号记录，不发布内容。每次请求前确认，可能按次计费。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sec_user_id": {
+            "type": "string",
+            "maxLength": 180
+          },
+          "title": {
+            "type": "string"
+          },
+          "followers": {
+            "type": "number"
+          },
+          "save": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "sec_user_id"
+        ]
+      }
+    }
+  ],
+  "mainView": {
+    "title": "自媒体工作台",
+    "icon": "chart-column",
+    "html": "desk.html"
+  },
+  "library": true,
+  "network": {
+    "hosts": [
+      "api.bilibili.com",
+      "hn.algolia.com",
+      "accounts.google.com",
+      "oauth2.googleapis.com",
+      "openidconnect.googleapis.com",
+      "www.googleapis.com",
+      "public.api.bsky.app",
+      "sspai.com"
+    ],
+    "secrets": [
+      {
+        "key": "youtube",
+        "label": "YouTube · 只读",
+        "source": "oauth",
+        "inject": {
+          "header": "Authorization",
+          "format": "Bearer {value}",
+          "hosts": [
+            "www.googleapis.com",
+            "openidconnect.googleapis.com"
+          ]
+        },
+        "oauth": {
+          "authorizeUrl": "https://accounts.google.com/o/oauth2/v2/auth",
+          "tokenUrl": "https://oauth2.googleapis.com/token",
+          "scopes": [
+            "openid",
+            "https://www.googleapis.com/auth/youtube.readonly"
+          ],
+          "extraAuthorizeParams": {
+            "access_type": "offline",
+            "prompt": "consent"
+          },
+          "identity": {
+            "url": "https://openidconnect.googleapis.com/v1/userinfo",
+            "labelPath": "sub"
+          }
+        }
+      }
+    ],
+    "connections": [
+      {
+        "key": "profiles",
+        "label": "平台令牌 / API tokens",
+        "inject": {
+          "header": "Authorization",
+          "format": "Bearer {value}"
+        },
+        "maxConnections": 8
+      },
+      {
+        "key": "dyapp",
+        "label": "抖音小程序 / Douyin",
+        "inject": {
+          "header": "access-token",
+          "format": "{value}"
+        },
+        "maxConnections": 1
+      }
+    ]
+  },
+  "settingsHtml": "settings.html",
+  "agent": {
+    "hostTools": [
+      "browser"
+    ]
+  },
+  "releaseNotes": "新增 TikHub 抖音作品搜索、小红书笔记搜索和对标账号作品快照。所有请求逐次确认，按次计费服务不自动调用。",
+  "setup": {
+    "requires": []
+  },
+  "cindy": {
+    "models": [
+      "decisions"
+    ]
+  },
+  "confirm": true
+}
