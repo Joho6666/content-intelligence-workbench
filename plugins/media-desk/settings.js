@@ -1,0 +1,30 @@
+const root=document.querySelector('#settings'),msg=document.querySelector('#msg');let zh=true;
+const tr=(a,b)=>zh?a:b;
+async function request(path='',method='GET',body){const r=await fetch('/oauth'+path,{method,body:body&&JSON.stringify(body)});if(!r.ok)throw Error('OAuth HTTP '+r.status);if(r.status!==204){const data=await r.json();if(data.ok===false)throw Error(data.error||'OAuth');return data}}
+async function refresh(){await renderTokens();const cfg=(await request()).find(i=>i.key==='youtube');if(!cfg)throw Error('YouTube OAuth unavailable');root.innerHTML='<h2>YouTube · '+tr('只读授权','Read only')+'</h2><p>'+tr('在 Google Cloud 启用 YouTube Data API v3，创建桌面应用 OAuth 客户端。测试阶段请添加自己的测试账号。仅在这里填写应用信息，保存在 Cindy 保险库。','Enable YouTube Data API v3, add test users and create a desktop OAuth client. Cindy stores credentials in its vault.')+'</p><a href="https://console.cloud.google.com/apis/credentials">Google Cloud ↗</a><details '+(cfg.clientConfigured?'':'open')+'><summary>'+tr('配置桌面应用','Configure client')+'</summary><form><label>Client ID<input required autocomplete="off" name="clientId"></label><label>Client secret<input required type="password" autocomplete="new-password" name="clientSecret"></label><button>'+tr('保存到保险库','Save to vault')+'</button></form></details><button class="primary" id="connect" '+(cfg.clientConfigured?'':'disabled')+'>'+tr('连接 Google 账号','Connect Google account')+'</button>';
+for(const a of cfg.accounts){const row=document.createElement('p'),button=document.createElement('button');row.textContent=a.label+' · '+a.status+(a.scopeStale?' · '+tr('请重新连接','Reconnect'):'');button.textContent=tr('断开','Disconnect');button.onclick=()=>perform(()=>request('/youtube/accounts/'+encodeURIComponent(a.id),'DELETE'));row.append(button);root.append(row)}
+root.querySelector('form').onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));e.target.reset();perform(()=>request('/youtube/client','PUT',data))};document.querySelector('#connect').onclick=()=>perform(()=>request('/youtube/connect','POST'))}
+async function perform(fn){root.inert=true;msg.textContent='…';try{await fn();await refresh();msg.textContent=tr('已更新，可回工作台的「连接」页同步。','Updated. Open Connections to sync.')}catch(e){msg.textContent=e.message}finally{root.inert=false}}
+(async()=>{try{const c=(await (await fetch('/app-context')).json()).context;zh=(c.uiLocale||c.locale).startsWith('zh');await refresh()}catch(e){msg.textContent=e.message}})()
+
+const tokenServices=[["抖音","open.douyin.com","dyapp","https://developer.open-douyin.com/docs/resource/zh-CN/mini-app/develop/server/reach-marketing/mount/self_mount/get-user-video-list"],["知乎","developer.zhihu.com","profiles","https://developer.zhihu.com/docs?key=zhihu_search"],["TikTok","open.tiktokapis.com","profiles","https://developers.tiktok.com/doc/tiktok-api-v2-get-user-info/"],["Instagram","graph.instagram.com","profiles","https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/"],["Facebook","graph.facebook.com","profiles","https://developers.facebook.com/docs/graph-api/reference/user/"],["Threads","graph.threads.net","profiles","https://developers.facebook.com/docs/threads/threads-profiles/"],["X","api.x.com","profiles","https://docs.x.com/x-api/users/get-my-user"],["LinkedIn","api.linkedin.com","profiles","https://learn.microsoft.com/en-us/linkedin/consumer/integrations/self-serve/sign-in-with-linkedin-v2"],["Pinterest","api.pinterest.com","profiles","https://developers.pinterest.com/docs/api/v5/user_account-get/"],["TikHub","api.tikhub.io","profiles","https://docs.tikhub.io/186826223e0.md"]];
+async function renderTokens(){
+ const el=document.querySelector('#vault');let list;
+ try{list=await (await fetch('/connections')).json();if(!Array.isArray(list))throw Error()}catch{el.textContent=tr('无法读取连接状态','Connections unavailable');return}
+ el.innerHTML='<h2>'+tr('平台令牌','API tokens')+'</h2><p>'+tr('每个域名保留一个令牌。抖音单独配置，其余最多同时配置 8 个。保存不会查询或发布。','One token per domain. Up to 8 plus Douyin. Saving does not query or publish.')+'</p><select aria-label="Platform">'+tokenServices.map(([p,h,k],i)=>'<option value="'+i+'">'+p+(list.find(x=>x.key===k)?.connections?.some(x=>x.host===h)?tr(' · 已保存',' · Saved'):'')+'</option>').join('')+'</select><div></div><p role="status"></p>';
+ const sel=el.querySelector('select'),box=el.querySelector('div'),status=el.lastElementChild;
+ function draw(){
+  const [label,host,key,docs]=tokenServices[sel.selectedIndex],saved=list.find(x=>x.key===key)?.connections?.find(x=>x.host===host);
+  box.innerHTML='<p>'+host+' · <a href="'+docs+'">'+tr('文档','Docs')+' ↗</a></p><form><input required maxlength="4096" autocomplete="new-password" type="password" placeholder="'+(key==='dyapp'?'client_token':label==='TikHub'?'TikHub API Key':label==='知乎'?'Access Secret':'Access Token')+'"><button class="primary">'+tr(saved?'替换令牌':'保存到保险库',saved?'Replace':'Save to vault')+'</button></form>'+(saved?'<button type="button">'+tr('移除连接','Remove connection')+'</button>':'');
+  const form=box.querySelector('form');
+  async function write(remove){
+   const token=form.querySelector('input').value.trim();form.reset();if(!remove&&!token)return;
+   el.inert=true;status.textContent=tr('请留意系统确认窗口','Check the confirmation dialog');
+   try{const res=await fetch('/connections/'+key+(remove?'/'+encodeURIComponent(saved.id):''),remove?{method:'DELETE'}:{method:'POST',body:JSON.stringify({host,label,token})});
+    if(!res.ok||(!remove&&!(await res.json()).ok))throw Error();const idx=sel.selectedIndex;await renderTokens();const next=el.querySelector('select');if(next){next.selectedIndex=idx;next.onchange();el.lastElementChild.textContent=tr('已更新，尚未验证接口','Updated. API not yet verified.')}
+   }catch{status.textContent=tr('未更新，请检查确认窗口、令牌格式和连接数量。','Not updated. Check approval, token format and connection limit.')}finally{el.inert=false}
+  }
+  form.onsubmit=e=>{e.preventDefault();write(false)};if(saved)box.lastElementChild.onclick=()=>write(true);
+ }
+ sel.onchange=()=>{status.textContent='';draw()};draw();
+}
