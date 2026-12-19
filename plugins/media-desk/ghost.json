@@ -4,8 +4,8 @@
   "id": "media-desk",
   "name": "自媒体工作台",
   "description": "按需同步抖音数据，搜索素材，筛选 AI 选题，管理对标账号和本地发布草稿。",
-  "whenToUse": "管理个人社媒账号、作品、历史数据、草稿、发布预览及对标账号。素材聚合用 scout，AI 选题用 topic_select。同步 YouTube、Bluesky，查询抖音时按需从内置浏览器读取后用 douyin_update 更新已绑定账号。查开放接口、申请条件用 platform_catalog，配置后按需只读查询用 platform_preview，可能计费需逐次确认。TikHub 抖音和小红书搜索用 tikhub_search，对标作品快照用 tikhub_benchmark。仅准备草稿，不发布。",
-  "version": "3.3.0",
+  "whenToUse": "管理个人社媒账号、作品、历史数据、草稿、发布预览及对标账号。素材聚合用 scout，AI 选题用 topic_select。同步 YouTube、Bluesky，查询抖音时按需从内置浏览器读取后用 douyin_update 更新已绑定账号。查开放接口、申请条件用 platform_catalog，配置后按需只读查询用 platform_preview，可能计费需逐次确认。TikHub 先用 tikhub_status 免费检查 Key、余额和接口权限，抖音和小红书搜索用 tikhub_search，对标作品快照用 tikhub_benchmark。仅准备草稿，不发布。",
+  "version": "3.4.0",
   "kind": "chip",
   "entry": "main.js",
   "tools": [
@@ -375,6 +375,15 @@
       }
     },
     {
+      "name": "tikhub_status",
+      "description": "免费检查 TikHub 连接：API Key 是否已在设置里配置并有效、账户余额、Key 是否有本插件三个接口的权限。不计费，不需要确认。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
       "name": "tikhub_search",
       "description": "按需调用 TikHub 搜索抖音视频或小红书笔记。每次请求前确认，可能按次计费，不写入账号历史。source 为 douyin 或 xiaohongshu。",
       "parameters": {
@@ -400,13 +409,13 @@
     },
     {
       "name": "tikhub_benchmark",
-      "description": "按需读取 TikHub 抖音对标账号作品快照。需要 sec_user_id。save=true 才写入一个本地对标账号记录，不发布内容。每次请求前确认，可能按次计费。",
+      "description": "按需读取 TikHub 抖音对标账号作品快照。sec_user_id 可填 MS4wLjABAAAA 开头的 ID 或 douyin.com/user/ 主页链接。save=true 才写入一个本地对标账号记录，不发布内容。每次请求前确认，可能按次计费。",
       "parameters": {
         "type": "object",
         "properties": {
           "sec_user_id": {
             "type": "string",
-            "maxLength": 180
+            "maxLength": 400
           },
           "title": {
             "type": "string"
@@ -499,7 +508,7 @@
       "browser"
     ]
   },
-  "releaseNotes": "新增 TikHub 抖音作品搜索、小红书笔记搜索和对标账号作品快照。所有请求逐次确认，按次计费服务不自动调用。",
+  "releaseNotes": "修复 TikHub 接入：小红书搜索结果可正常解析，抖音搜索补全点赞、作者和发布日期，对标快照支持直接粘贴抖音主页链接；新增免费的 tikhub_status 检查 Key、余额和接口权限；错误信息会说明是未配置、Key 失效、余额不足还是无权限。",
   "setup": {
     "requires": []
   },

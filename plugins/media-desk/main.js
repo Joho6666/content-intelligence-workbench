@@ -87,6 +87,7 @@ if(op==='platform_catalog')return a.platform?[apiEntry(a.platform)]:platformAPIs
 if(op==='platform_preview')return platformPreview(a,callId);
 if(op==='tikhub_search')return tikhubRequest(a.source==='xiaohongshu'?'xiaohongshu_search':'douyin_search',a.query,callId);
 if(op==='tikhub_benchmark')return tikhubBenchmark(a,callId);
+if(op==='tikhub_status')return tikhubStatus(callId);
 if(op==="desk_health")return health();if(op==="preview_feed"){const {info,posts}=await pull("Bluesky",a.handle,callId);return {handle:info.title,posts:posts.length,distinct:new Set(posts.map(p=>p.external)).size}}
 if(op==='public_profile')return profile(a.handle,callId);
 if(op==='portals')return portals;
@@ -261,23 +262,57 @@ async function platformPreview(a,callId){
  return {platform:p,items:extractPreview(p,json)};
 }
 
+const TIKHUB='https://api.tikhub.io/api/v1/',TIKHUB_PATHS={douyin_search:'douyin/search/fetch_video_search_v3',xiaohongshu_search:'xiaohongshu/app_v2/search_notes',douyin_profile:'douyin/app/v3/fetch_user_post_videos'};
+function tikhubNum(x){if(x==null||x==='')return undefined;const n=Number(String(x).replace(/,/g,''));return Number.isFinite(n)?n:undefined}
+function tikhubDay(t){if(!t)return '';if(typeof t==='string'&&!/^\d+$/.test(t))return t.slice(0,10);const n=Number(t),d=new Date(n<1e11?n*1000:n);return isNaN(d)?'':d.toISOString().slice(0,10)}
+// Douyin search: data.data[] (flat), XHS search: data.data.items[].note, user posts: data.aweme_list[].
 function tikhubItemList(json){
- const d=json?.data??json, list=d?.aweme_list??d?.video_list??d?.items??d?.data??json?.items;
- if(!Array.isArray(list))throw Error('TikHub 返回中没有可用列表，请检查接口权限');
- return list.slice(0,20).map(v=>{const s=v.statistics||v.stats||{};return {title:String(v.desc||v.title||v.note_title||v.text||v.aweme_id||v.note_id||'—').slice(0,180),url:v.share_url||v.url||v.note_url||'',views:s.play_count??s.view_count??v.play_count,likes:s.digg_count??s.liked_count??v.like_count,comments:s.comment_count??v.comment_count,shares:s.share_count??v.share_count,author:v.author?.nickname||v.user?.nickname||v.author_name||''}});
+ const d=json?.data??json,raw=[d?.aweme_list,d?.video_list,d?.items,d?.data?.items,d?.data,d?.business_data,json?.items].find(Array.isArray);
+ if(!raw)throw Error('TikHub 返回中没有可用列表，请检查接口权限或稍后重试');
+ const out=[];
+ for(const x of raw){
+  if(x?.model_type&&x.model_type!=='note')continue;
+  const v=x?.aweme_info||x?.note||x?.data?.aweme_info||x;if(!v||typeof v!=='object')continue;
+  const s=v.statistics||v.stats||{},note=!!x?.note,id=String(v.aweme_id||v.itemId||v.id||v.note_id||'');
+  const url=note&&id?'https://www.xiaohongshu.com/explore/'+id+(v.xsec_token?'?xsec_token='+encodeURIComponent(v.xsec_token)+'&xsec_source=pc_search':''):v.aweme_id?'https://www.douyin.com/video/'+v.aweme_id:String(v.url||v.share_url||v.note_url||'');
+  out.push({id,title:String(v.title||v.desc||v.note_title||v.text||id||'—').slice(0,180),url,views:tikhubNum(s.play_count??s.view_count??v.play_count),likes:tikhubNum(s.digg_count??s.liked_count??v.liked_count??v.likes??v.like_count),comments:tikhubNum(s.comment_count??v.comments_count??v.comment_count),shares:tikhubNum(s.share_count??v.shared_count??v.share_count),collects:tikhubNum(s.collect_count??v.collected_count),author:String(v.author?.nickname||v.user?.nickname||v.nickname||v.author_name||''),fans:tikhubNum(v.fans??v.author?.follower_count),date:tikhubDay(v.createTime||v.create_time||v.timestamp)});
+  if(out.length>=20)break;
+ }
+ return out;
+}
+function tikhubUserId(input){const s=String(input||'').trim(),m=s.match(/douyin\.com\/user\/([A-Za-z0-9_-]+)/)||s.match(/[?&]sec_uid=([A-Za-z0-9_-]+)/);return (m?m[1]:s).slice(0,180)}
+async function tikhubFetch(opts){
+ const r=await cindy.fetch({timeoutMs:20000,...opts});
+ if(!r.ok)throw Error(r.message||'TikHub 连接不可用：在插件设置「平台令牌」选 TikHub 保存 API Key / Add the TikHub API key in plugin settings');
+ let json=null;try{json=JSON.parse(r.body)}catch{}
+ if(r.status!==200||r.truncated){const dt=json?.detail,msg=dt?.message_zh||dt?.message||(typeof dt==='string'?dt:'')||json?.message_zh||'';throw Error('TikHub HTTP '+r.status+' · '+({401:'API Key 无效或已过期，请在插件设置里替换',402:'余额不足，请到 TikHub 充值',403:'该 API Key 没有这个接口的权限，请在 TikHub 后台勾选对应接口',404:'接口不存在或已下线',422:'参数不被接受',429:'请求过快，请稍后重试'}[r.status]||(r.truncated?'响应过大被截断':'请求未完成'))+(msg?' · '+String(msg).slice(0,160):''))}
+ if(!json)throw Error('TikHub 返回不是 JSON');
+ if(json.code!=null&&String(json.code)!=='200')throw Error('TikHub 错误 '+json.code+(json.message_zh||json.message?' · '+String(json.message_zh||json.message).slice(0,160):''));
+ return json;
 }
 async function tikhubRequest(kind,input,callId){
- const value=String(input||'').trim().slice(0,180);if(!value)throw Error('请填写搜索词或 sec_user_id');
- let url,method='GET',body;
- if(kind==='douyin_search'){url='https://api.tikhub.io/api/v1/douyin/search/fetch_video_search_v3';method='POST';body=JSON.stringify({query:value,cursor:0,count:10})}
- else if(kind==='xiaohongshu_search')url='https://api.tikhub.io/api/v1/xiaohongshu/app_v2/search_notes?keyword='+encodeURIComponent(value)+'&page=1&sort=general';
- else url='https://api.tikhub.io/api/v1/douyin/app/v3/fetch_user_post_videos?sec_user_id='+encodeURIComponent(value)+'&max_cursor=0&count=10';
+ const profile=kind==='douyin_profile',value=profile?tikhubUserId(input):String(input||'').trim().slice(0,180);
+ if(!value)throw Error(profile?'请填写 sec_user_id 或抖音主页链接':'请填写搜索词');
+ if(profile&&!/^[A-Za-z0-9_-]{10,}$/.test(value))throw Error('sec_user_id 格式不对：一般以 MS4wLjABAAAA 开头，也可以直接粘贴 douyin.com/user/ 主页链接');
+ const opts={url:TIKHUB+TIKHUB_PATHS[kind],method:'GET'};
+ if(kind==='douyin_search')Object.assign(opts,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:value,cursor:0,count:10})});
+ else if(kind==='xiaohongshu_search')opts.url+='?keyword='+encodeURIComponent(value)+'&page=1&sort=general';
+ else opts.url+='?sec_user_id='+encodeURIComponent(value)+'&max_cursor=0&count=10';
  const ok=await cindy.confirm({body:'TikHub 只读查询一次。该服务按次计费，不会发布或写入账号历史。\n仅在你确认后发送请求。',confirmText:'查询 / Read'});if(!ok?.ok||!ok.confirmed)throw Error('未确认，未发送 / Not sent');
- const r=await cindy.fetch({url,method,body,timeoutMs:20000,...(callId?{callId}:{})});if(!r.ok||r.status!==200||r.truncated)throw Error('TikHub HTTP '+(r.status||'不可用'));let json;try{json=JSON.parse(r.body)}catch{throw Error('TikHub 返回不是 JSON')}return {kind,input:value,items:tikhubItemList(json),at:now()};
+ const json=await tikhubFetch({...opts,...(callId?{callId}:{})});
+ return {kind,input:value,items:tikhubItemList(json),at:now()};
+}
+// Free account endpoint: verifies the key, balance and which plugin endpoints the key may call.
+async function tikhubStatus(callId){
+ try{
+  const j=await tikhubFetch({url:TIKHUB+'tikhub/user/get_user_info',method:'GET',timeoutMs:12000,...(callId?{callId}:{})}),u=j.user_data||{},k=j.api_key_data||{},scopes=Array.isArray(k.api_key_scopes)?k.api_key_scopes:null;
+  const endpoints=Object.fromEntries(Object.entries(TIKHUB_PATHS).map(([key,p])=>[key,scopes?scopes.some(x=>('/api/v1/'+p).startsWith(x)):null]));
+  return {configured:true,active:u.is_active!==false&&!u.account_disabled&&k.api_key_status===1,balance:u.balance,freeCredit:u.free_credit,keyName:k.api_key_name,expiresAt:k.expires_at||null,endpoints,charged:false};
+ }catch(e){return {configured:false,reason:e.message,charged:false}}
 }
 async function tikhubBenchmark(a,callId){
  const result=await tikhubRequest('douyin_profile',a.sec_user_id,callId);
  if(!a.save)return result;
- const title=String(a.title||result.items[0]?.author||a.sec_user_id).slice(0,120),url='https://www.douyin.com/user/'+encodeURIComponent(a.sec_user_id);
+ const title=String(a.title||result.items[0]?.author||result.input).slice(0,120),url='https://www.douyin.com/user/'+encodeURIComponent(result.input);
  const old=rows.find(x=>x.kind==='peer'&&x.url===url);const item=validate({...old,kind:'peer',id:old?.id,title,platform:'抖音',url,followers:Number(a.followers||0),note:'TikHub 作品快照 '+result.at},rows);if(old)rows[rows.indexOf(old)]=item;else rows.unshift(item);await commit(rows,'tikhub_benchmark',item.id);return {...result,saved:{id:item.id,title:item.title}};
 }
